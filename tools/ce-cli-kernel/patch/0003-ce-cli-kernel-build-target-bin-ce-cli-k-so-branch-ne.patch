@@ -1,0 +1,35 @@
+From b8a73f90920e1082ad3ddfeb2a0dd91432861bc2 Mon Sep 17 00:00:00 2001
+From: liqiu-lab <lab@local>
+Date: Sat, 28 Nov 2026 18:03:13 +0800
+Subject: [PATCH 3/3] ce-cli-kernel: build target bin/ce-cli-k so branch never
+ overwrites r3 output
+
+---
+ Cheat Engine/cheatengine.lpi | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/Cheat Engine/cheatengine.lpi b/Cheat Engine/cheatengine.lpi
+index 4774028..caac599 100755
+--- a/Cheat Engine/cheatengine.lpi	
++++ b/Cheat Engine/cheatengine.lpi	
+@@ -39,7 +39,7 @@
+           <Version Value="11"/>
+           <PathDelim Value="\"/>
+           <Target>
+-            <Filename Value="bin\cheatengine-$(TargetCPU)"/>
++            <Filename Value="bin\ce-cli-k"/>
+           </Target>
+           <SearchPaths>
+             <IncludeFiles Value="$(ProjOutDir);$(LazarusDir)\ide\include\$(TargetOS);$(LazarusDir)\images;$(LazarusDir)\ideintf\images"/>
+@@ -70,7 +70,7 @@
+             <LinkSmart Value="True"/>
+             <Options>
+               <Win32>
+-                <GraphicApplication Value="True"/>
++                <GraphicApplication Value="False"/>
+               </Win32>
+             </Options>
+           </Linking>
+-- 
+2.53.0.windows.2
+

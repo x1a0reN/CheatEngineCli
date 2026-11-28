@@ -1,0 +1,5 @@
+bin/
+obj/
+release/
+*.log
+unit.log
