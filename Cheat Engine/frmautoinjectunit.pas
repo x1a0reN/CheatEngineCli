@@ -2794,6 +2794,7 @@ begin
   setlength(x,0);
   LoadedFormPosition:=loadformposition(self,x);
 
+  {$IFNDEF CECLI}
   reg:=tregistry.create;
   try
     if reg.OpenKey('\Software\'+strCheatEngine+'\Auto Assembler\',false) then
@@ -2819,6 +2820,7 @@ begin
   finally
     reg.free;
   end;
+  {$ENDIF}
 
 
   for i:=0 to length(AutoAssemblerTemplates)-1 do

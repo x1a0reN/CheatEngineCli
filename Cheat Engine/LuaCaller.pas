@@ -1259,6 +1259,7 @@ end;
 function TLuaCaller.BreakpointEvent(bp: Pointer; context: pointer):boolean;
 var oldstack: integer;
 begin
+  result:=true;
   oldstack:=lua_gettop(Luavm);
   try
 
@@ -1269,6 +1270,9 @@ begin
         PushFunction;
 
         result:=LUA_onBreakpoint(0,context, true);
+        {$ifdef CECLI}
+        result:=not result;
+        {$endif}
       end;
     end;
   finally

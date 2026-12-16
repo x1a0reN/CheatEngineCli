@@ -117,7 +117,15 @@ begin
     ferrorstring:=Format(rsErrorAttachingTheWindowsDebugger, [inttostr(
       getlasterror)])
   else
+  begin
+    if not CEDebugger.DebugSetProcessKillOnExit(False) then
+    begin
+      ferrorstring:='DebugSetProcessKillOnExit failed: '+IntToStr(GetLastError);
+      DebugActiveProcessStop(dwProcessId);
+      exit(False);
+    end;
     symhandler.reinitialize;
+  end;
   //processhandler.processid:=dwProcessID;
   //Open_Process;
 

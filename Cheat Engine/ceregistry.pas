@@ -43,6 +43,9 @@ uses mainunit2;
 
 function TCEReg.getRegistry(force: boolean):boolean;
 begin
+  {$IFDEF CECLI}
+  exit(false);
+  {$ENDIF}
   {$ifdef darwin}
   //all registry objects access the same object. and that object has the current key set...
   if reg<>nil then

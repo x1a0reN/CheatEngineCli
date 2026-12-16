@@ -211,6 +211,9 @@ begin
   result:=false;
   if processid=GetCurrentProcessId then
   begin
+    {$ifdef CECLI}
+    raise EDebuggerAttachException.Create(rsPleaseTargetAnotherProcess);
+    {$endif}
     if MainThreadID=GetCurrentThreadId then
       MessageDlg(rsPleaseTargetAnotherProcess,mtError,[mbOK],0);
 
@@ -220,6 +223,9 @@ begin
 
   if processhandle=0 then
   begin
+    {$ifdef CECLI}
+    raise EDebuggerAttachException.Create(rsYouMustFirstOpenAProcess);
+    {$endif}
     if MainThreadID=GetCurrentThreadId then
       MessageDlg(rsYouMustFirstOpenAProcess,mtError,[mbOK],0);
 
@@ -248,7 +254,7 @@ begin
       try
         Debuggerthread:=TDebuggerThread.MyCreate2(processid);
       except
-        raise EDebuggerAttachException.Create(rsDebugError);
+        raise;
       end;
 
       result:=true;

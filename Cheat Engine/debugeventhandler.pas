@@ -368,6 +368,13 @@ end;
 
 procedure TDebugThreadHandler.VisualizeBreak;
 begin
+  if TDebuggerthread(debuggerthread).Terminated then
+  begin
+    WaitingToContinue:=false;
+    continueOption:=co_run;
+    continueHandled:=true;
+    exit;
+  end;
   WaitingToContinue:=true;
 
 
@@ -392,13 +399,16 @@ begin
     begin
       DebugLn('Exception '+e.Message);
 
+      {$ifndef CECLI}
       showmessage('Debugger error while handling lua callbacks:'+e.Message);
+      {$endif}
       DumpExceptionBackTrace;
     end;
   end;
 
   TDebuggerthread(debuggerthread).execlocation:=412;
 
+  {$ifndef CECLI}
   if WaitingToContinue and (TDebuggerthread(debuggerthread).CurrentThread<>nil) then //no lua script or it returned 0, or it DID continue and returned 0...
   begin
     if currentdebuggerinterface is TDBVMDebugInterface then
@@ -408,6 +418,7 @@ begin
     TDebuggerthread(debuggerthread).execlocation:=413;
     MemoryBrowser.UpdateDebugContext(self.Handle, self.ThreadId, true, TDebuggerthread(debuggerthread));
   end;
+  {$endif}
   TDebuggerthread(debuggerthread).execlocation:=414;
 
 end;

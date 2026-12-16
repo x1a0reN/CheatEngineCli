@@ -86,6 +86,7 @@ type
     function Initialize(vartype: TVariableType; varlength: integer; hexadecimal,signed,binaryasdecimal,unicode: boolean; customtype: TCustomType=nil):int64; overload;  //initialize after a scan
     function Reinitialize: int64; //initializes it with the previous parameter
     procedure Deinitialize; //free filehandles before the scan
+    procedure DetachFromScan;
     function GetStartBit(i: integer):dword;
     function GetGroupAddress(i: qword): PGroupAddress;
     function GetAddressOnly(i: qword; var extra: dword; groupdata: PPGroupAddress=nil): ptruint;
@@ -868,7 +869,22 @@ end;
 
 function TFoundList.Initialize: int64;
 begin
+  if fmemscan=nil then
+    raise Exception.Create('FoundList is detached: its MemScan has been destroyed');
   result:=Initialize(fmemscan.vartype,fmemscan.CustomType);
+end;
+
+procedure TFoundList.DetachFromScan;
+begin
+  Deinitialize;
+  if fmemscan<>nil then
+  begin
+    if fmemscan.attachedFoundlist=self then
+      fmemscan.attachedFoundlist:=nil;
+    if fmemscan.FoundLists<>nil then
+      fmemscan.FoundLists.Remove(self);
+    fmemscan:=nil;
+  end;
 end;
 
 procedure TFoundlist.Deinitialize;
@@ -905,11 +921,15 @@ begin
   if RebaseAgainThread<>nil then
     RebaseAgainThread.WaitFor;
 
+  DetachFromScan;
+  FreeAndNil(lookupTree);
+
   if createdfoundlist then
     foundlist.free;
 
   if addresslistg<>nil then
     freememandnil(addresslistg);
+  inherited Destroy;
 end;
 
 constructor TFoundlist.create(foundlist: tlistview; memscan: TMemScan; listname: string='');
@@ -925,6 +945,9 @@ begin
 
   //self.foundcountlabel:=foundcountlabel;
   fmemscan:=memscan;
+  if fmemscan.FoundLists=nil then
+    fmemscan.FoundLists:=TList.Create;
+  fmemscan.FoundLists.Add(self);
   fmemscan.attachedFoundlist:=self;
 
   flistname:=listname;

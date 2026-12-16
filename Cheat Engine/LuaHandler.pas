@@ -920,10 +920,12 @@ begin
 end;
 
 function LUA_onBreakpoint(threadid: dword; context: PContext; functionAlreadyPushed: boolean=false): boolean;
-var p: integer;
+var stackBase: integer;
 begin
   result:=false;
   if context=nil then exit;
+  stackBase:=lua_gettop(LuaVM);
+  if functionAlreadyPushed then Dec(stackBase);
 
   try
     try
@@ -931,24 +933,14 @@ begin
 
       if not functionAlreadyPushed then
       begin
-        lua_pop(LuaVM, lua_gettop(luavm)); //clear it just to be sure
-
         lua_getglobal(luavm, pchar('debugger_onBreakpoint'));
-        p:=lua_gettop(luavm);
-        if p=0 then exit;
       end;
 
       if lua_isfunction(luavm, -1) then //extra check
       begin
         if lua_pcall(LuaVM, 0, 1, 0)=0 then
         begin
-          p:=lua_gettop(luavm);
-
-          if (p=1) then //only 1 parameter returned
-            result:=lua_tointeger(luavm, -1)<>0;  //return the result is not 0
-
-
-          lua_pop(LuaVM, lua_gettop(luavm)); //clear stack
+          result:=lua_tointeger(luavm, -1)<>0;
 
           //set new state if changes where made
           LUA_GetNewContextState(context);
@@ -957,7 +949,7 @@ begin
     except
     end;
   finally
-    lua_pop(LuaVM, lua_gettop(luavm));
+    lua_settop(LuaVM, stackBase);
   end;
 end;
 
@@ -2600,6 +2592,7 @@ var
   script: tstringlist;
   enable: boolean;
   targetself: boolean;
+  previousStrictCheck: boolean;
 begin
   if lua_gettop(L)=0 then
   begin
@@ -2609,7 +2602,9 @@ begin
   end;
 
   script:=tstringlist.create;
+  previousStrictCheck:=AutoAssemblerStrictSyntaxCheck;
   try
+    AutoAssemblerStrictSyntaxCheck:=(lua_gettop(L)>=4) and lua_toboolean(L,4);
     script.text:=Lua_ToString(L,1);
     if lua_gettop(L)>=2 then
       enable:=lua_toboolean(L,2)
@@ -2634,6 +2629,7 @@ begin
     end;
 
   finally
+    AutoAssemblerStrictSyntaxCheck:=previousStrictCheck;
     script.free;
   end;
 end;
@@ -3159,7 +3155,7 @@ begin
   parameters:=lua_gettop(L);
   if parameters=1 then
   begin
-    if lua_isstring(L,-1) then  //char given isntead of keycode
+    if lua_type(L,-1)=LUA_TSTRING then  // 字符参数与数字键码必须严格区分。
     begin
       keyinput:=lua.lua_tostring(L,-1);
       if keyinput<>nil then
@@ -3171,7 +3167,7 @@ begin
 
 
     if key<>0 then
-      keybd_event(key, 0,0,0);
+      keybd_event(key, MapVirtualKey(key, 0),0,0);
 
   end;
   lua_pop(L, parameters);
@@ -3193,7 +3189,7 @@ begin
   parameters:=lua_gettop(L);
   if parameters=1 then
   begin
-    if lua_isstring(L,-1) then  //char given isntead of keycode
+    if lua_type(L,-1)=LUA_TSTRING then  // 字符参数与数字键码必须严格区分。
     begin
       keyinput:=lua.lua_tostring(L,-1);
       if keyinput<>nil then
@@ -3205,7 +3201,7 @@ begin
 
 
     if key<>0 then
-      keybd_event(key, 0,KEYEVENTF_KEYUP,0);
+      keybd_event(key, MapVirtualKey(key, 0),KEYEVENTF_KEYUP,0);
 
   end;
   lua_pop(L, parameters);
@@ -3226,7 +3222,7 @@ begin
   parameters:=lua_gettop(L);
   if parameters=1 then
   begin
-    if lua_isstring(L,1) then  //char given instead of keycode
+    if lua_type(L,1)=LUA_TSTRING then  // 字符参数与数字键码必须严格区分。
     begin
       keyinput:=lua.lua_tostring(L,1);
       if keyinput<>nil then
@@ -3239,9 +3235,9 @@ begin
 
     if key<>0 then
     begin
-      keybd_event(key, 0, 0, 0);
+      keybd_event(key, MapVirtualKey(key, 0), 0, 0);
       windows.sleep(110);
-      keybd_event(key, 0, KEYEVENTF_KEYUP, 0);
+      keybd_event(key, MapVirtualKey(key, 0), KEYEVENTF_KEYUP, 0);
     end;
 
   end;
@@ -3338,7 +3334,16 @@ begin
 
   lua_pop(L, lua_gettop(L)); //clear the stack
 
-  ce_debugProcess(debuggerinterface);
+  try
+    lua_pushboolean(L, ce_debugProcess(debuggerinterface));
+    result:=1;
+  except
+    on e: Exception do
+    begin
+      lua_pushstring(L, PChar(e.Message));
+      result:=lua_error(L);
+    end;
+  end;
 end;
 
 function debug_getCurrentDebuggerInterface(L:PLua_State): integer; cdecl;
@@ -3368,6 +3373,30 @@ begin
   end
   else
     result:=0;
+end;
+
+function debug_getBreakpointState(L: PLua_State): Integer; cdecl;
+var states: TCliBreakpointStates; i: Integer;
+begin
+  lua_newtable(L);
+  if debuggerthread<>nil then
+  begin
+    states:=debuggerthread.GetCliBreakpointStates;
+    for i:=0 to Length(states)-1 do
+    begin
+      lua_newtable(L);
+      lua_pushinteger(L, states[i].Address); lua_setfield(L,-2,'address');
+      lua_pushinteger(L, states[i].Size); lua_setfield(L,-2,'size');
+      lua_pushinteger(L, states[i].ThreadId); lua_setfield(L,-2,'thread_id');
+      lua_pushinteger(L, states[i].Method); lua_setfield(L,-2,'method');
+      lua_pushinteger(L, states[i].Trigger); lua_setfield(L,-2,'trigger');
+      lua_pushinteger(L, states[i].References); lua_setfield(L,-2,'references');
+      lua_pushboolean(L, states[i].Active); lua_setfield(L,-2,'active');
+      lua_pushboolean(L, states[i].PendingDelete); lua_setfield(L,-2,'pending_delete');
+      lua_rawseti(L,-2,i+1);
+    end;
+  end;
+  Result:=1;
 end;
 
 function debug_getBreakpointList(L: Plua_State): integer; cdecl;
@@ -3550,6 +3579,7 @@ var
   lc: TLuaCaller;
 
   bpe: TBreakpointEvent;
+  bp: PBreakpoint;
 begin
   lc:=nil;
 
@@ -3637,6 +3667,13 @@ begin
   end;
 
   try
+    if (size<=0) or (Ord(trigger)<Ord(Low(TBreakpointTrigger))) or
+      (Ord(trigger)>Ord(High(TBreakpointTrigger))) or
+      (Ord(method)<Ord(Low(TBreakpointMethod))) or
+      (Ord(method)>Ord(High(TBreakpointMethod))) then
+      raise Exception.Create('Invalid breakpoint size, trigger or method');
+    if (trigger<>bptExecute) and (method=bpmInt3) then
+      raise Exception.Create('Software breakpoints only support execute');
     if lc<>nil then
       bpe:=TBreakpointEvent(lc.BreakpointEvent)
     else
@@ -3645,20 +3682,29 @@ begin
     if startdebuggerifneeded(false) then
     begin
       case trigger of
-        bptAccess: debuggerthread.SetOnAccessBreakpoint(address, size, method, threadid, bpe);
-        bptWrite: debuggerthread.SetOnWriteBreakpoint(address, size, method, threadid, bpe);
-        bptExecute: debuggerthread.SetOnExecuteBreakpoint(address, method,false, threadid, bpe);
+        bptAccess: bp:=debuggerthread.SetOnAccessBreakpoint(address, size, method, threadid, bpe);
+        bptWrite: bp:=debuggerthread.SetOnWriteBreakpoint(address, size, method, threadid, bpe);
+        bptExecute: bp:=debuggerthread.SetOnExecuteBreakpoint(address, method,false, threadid, bpe);
       end;
+      if bp=nil then raise Exception.Create('Breakpoint was not installed');
 
+      {$ifndef CECLI}
       MemoryBrowser.hexview.update;
       Memorybrowser.disassemblerview.Update;
-    end;
-
+      {$endif}
+    end
+    else raise Exception.Create('Debugger was not attached');
   except
+    on e: Exception do
+    begin
+      lc.Free;
+      lua_pushstring(L, PChar(e.Message));
+      exit(lua_error(L));
+    end;
   end;
 
-
-  lua_pop(L, lua_gettop(L)); //clear the stack
+  lua_pushboolean(L, true);
+  result:=1;
 end;
 
 function debug_setBreakpoint(L: Plua_State): integer; cdecl;
@@ -3677,12 +3723,10 @@ begin
   if parameters=1 then
   begin
     address:=lua_toaddress(L,1);
-
+    lua_pop(L, parameters);
     lua_pushboolean(L, ce_debug_removeBreakpoint(address));
     result:=1;
   end;
-
-  lua_pop(L, lua_gettop(L)); //clear the stack
 end;
 
 function debug_breakThread(L: Plua_State): integer; cdecl;
@@ -4073,10 +4117,19 @@ begin
   if parameters>3 then
     breakonentrypoint:=lua_toboolean(L, 4);
 
-  if path<>'' then
-    ce_createProcess(pchar(path), pchar(params), debug, breakonentrypoint);
-
-  lua_pop(L, lua_gettop(L));
+  try
+    if path='' then raise Exception.Create('createProcess requires an executable path');
+    if not ce_createProcess(pchar(path), pchar(params), debug, breakonentrypoint) then
+      raise Exception.Create('CreateProcess failed');
+    lua_pushboolean(L,true);
+    result:=1;
+  except
+    on e: Exception do
+    begin
+      lua_pushstring(L,PChar(e.Message));
+      result:=lua_error(L);
+    end;
+  end;
 end;
 
 function AOBScanModuleUnique(L: PLua_state): integer; cdecl;
@@ -16446,6 +16499,7 @@ begin
     lua_register(L, 'openProcess', openProcess);
     lua_register(L, 'debugProcess', debugProcess);
     lua_register(L, 'debug_getBreakpointList', debug_getBreakpointList);
+    lua_register(L, 'debug_getBreakpointState', debug_getBreakpointState);
     lua_register(L, 'debug_isDebugging', debug_isDebugging);
     lua_register(L, 'debug_getCurrentDebuggerInterface', debug_getCurrentDebuggerInterface);
     lua_register(L, 'debug_canBreak', debug_canBreak);

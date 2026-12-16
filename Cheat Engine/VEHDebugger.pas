@@ -66,7 +66,7 @@ type
 implementation
 
 {$ifdef windows}
-uses ProcessHandlerUnit, Globals, dialogs, mainunit2;
+uses ProcessHandlerUnit, Globals, dialogs, mainunit2, LazLogger;
 
 resourcestring
   rsErrorWhileTryingToCreateTheConfigurationStructure = 'Error while trying '
@@ -525,13 +525,24 @@ end;
 
 function TVEHDebugInterface.DebugActiveProcess(dwProcessId: DWORD): WINBOOL;
 var
-  s: tstringlist;
   e: integer;
   prefix: string;
   testptr: ptruint;
   mi: tmoduleinfo;
   cfm: THandle;
   err: boolean;
+  configptr, mappingptr: PtrUInt;
+  written: PtrUInt;
+  threadHandle: THandle;
+  threadId: DWORD;
+
+  function OwnExport(const name: string): PtrUInt;
+  var failed: Boolean;
+  begin
+    Result:=symhandler.getAddressFromNameShallow('"vehdebug'+prefix+'.'+name+'"',false,failed);
+    if failed or (Result=0) then
+      raise Exception.Create('VEH export not found: '+name);
+  end;
 begin
   try
     debuggerAttachStatus:='Attaching VEH Debug';
@@ -623,68 +634,57 @@ begin
 
 
     debuggerAttachStatus:='Waiting for kernel32';
+    DebugLn('ce-cli VEH: '+debuggerAttachStatus);
     symhandler.waitforsymbolsloaded(true,'kernel32.dll');
 
     debuggerAttachStatus:='fetching InitializeVEH symbol';
-    testptr:=symhandler.getAddressFromName('"vehdebug'+prefix+'.InitializeVEH"',false,err);
+    DebugLn('ce-cli VEH: '+debuggerAttachStatus);
+    testptr:=symhandler.getAddressFromNameShallow('"vehdebug'+prefix+'.InitializeVEH"',false,err);
     if err or (testptr=0) then
     begin
-      try
-        debuggerAttachStatus:='Injecting vehdebug'+prefix+'.dll';
-        InjectDll(cheatenginedir+'vehdebug'+prefix+'.dll');
-      except
-      end;
+      debuggerAttachStatus:='Injecting vehdebug'+prefix+'.dll';
+      DebugLn('ce-cli VEH: '+debuggerAttachStatus);
+      InjectDll(cheatenginedir+'vehdebug'+prefix+'.dll');
     end;
 
 
     debuggerAttachStatus:='reloading symbols';
+    DebugLn('ce-cli VEH: '+debuggerAttachStatus);
     symhandler.reinitialize;
     debuggerAttachStatus:='waiting for symbols from vehdebug'+prefix+'.dll';
     symhandler.waitforsymbolsloaded(true,'vehdebug'+prefix+'.dll');
 
-    testptr:=symhandler.getAddressFromName('"vehdebug'+prefix+'.InitializeVEH"');
+    testptr:=OwnExport('InitializeVEH');
+    configptr:=OwnExport('ConfigName');
+    mappingptr:=OwnExport('fm');
 
-    s:=tstringlist.Create;
-    try
-      s.Clear;
-      s.Add('"vehdebug'+prefix+'.ConfigName":');
-      s.add('db '''+guidstring+''',0');
-
-      s.Add('"vehdebug'+prefix+'.fm":');
-      if processhandler.is64Bit then
-        s.add('dq '+inttohex(cfm,8))
-      else
-        s.add('dd '+inttohex(cfm,8));
-
-      s.Add('CreateThread("vehdebug'+prefix+'.InitializeVEH")');
-
-      //Clipboard.SetTextBuf(pchar(s.text));
-      debuggerAttachStatus:='Assembling VEH injection script';
-
-      if autoassemble(s,false) then
-      begin
-        //debugger is attached and ready to go
-        active:=true;
-        THeartBeat(Heartbeat).StartVersionCheck;
-        debuggerAttachStatus:='VEH injection script assembled succesful';
-      end
-      else
-      begin
-        debuggerAttachStatus:='VEH injection script failed';
-//        showmessage(s.text);
-      end;
-
-      result:=true;
-    finally
-      s.free;
-    end;
+    debuggerAttachStatus:='Writing VEH configuration';
+    DebugLn('ce-cli VEH: '+debuggerAttachStatus);
+    if not WriteProcessMemory(processhandle, Pointer(configptr), PChar(guidstring), Length(guidstring)+1, written) or
+      (written<>Length(guidstring)+1) then
+      raise Exception.Create('VEH ConfigName write failed: '+IntToStr(GetLastError));
+    if is64bit then e:=8 else e:=4;
+    if not WriteProcessMemory(processhandle, Pointer(mappingptr), @cfm, e, written) or (written<>e) then
+      raise Exception.Create('VEH mapping handle write failed: '+IntToStr(GetLastError));
+    debuggerAttachStatus:='Starting InitializeVEH';
+    DebugLn('ce-cli VEH: '+debuggerAttachStatus);
+    threadHandle:=NewKernelHandler.CreateRemoteThread(processhandle,nil,0,Pointer(testptr),nil,0,threadId);
+    if threadHandle=0 then
+      raise Exception.Create('InitializeVEH thread failed: '+IntToStr(GetLastError));
+    CloseHandle(threadHandle);
+    active:=true;
+    THeartBeat(Heartbeat).StartVersionCheck;
+    result:=true;
 
     debuggerAttachStatus:='Ready';
   except
     on e: exception do
     begin
       debuggerAttachStatus:='Exception: '+e.message;
+      ferrorstring:=debuggerAttachStatus;
+      {$ifndef CECLI}
       messagebox(0, pchar(e.message), pchar(utf8toansi(rsVEHDebugError)), MB_OK or MB_ICONERROR);
+      {$endif}
       result:=false;
     end;
   end;
@@ -693,35 +693,50 @@ end;
 function TVEHDebugInterface.DebugActiveProcessStop(dwProcessID: DWORD): WINBOOL;
 var
   prefix: string;
-  s: Tstringlist;
+  address: PtrUInt;
+  failed: Boolean;
+  threadHandle: THandle;
+  threadId: DWORD;
 begin
   result:=false;
 
-  if active and (processhandler.processid=processhandler.processid) then
+  if active and (processhandler.processid=dwProcessID) then
   begin
     try
+      {$ifdef CECLI}
+      DebugLn('ce-cli VEH: unload requested');
+      {$endif}
       if is64Bit then
         prefix:='-x86_64'
       else
         prefix:='-i386';
 
-      s:=tstringlist.Create;
+      address:=symhandler.getAddressFromNameShallow('"vehdebug'+prefix+'.UnloadVEH"',false,failed);
+      if failed or (address=0) then raise Exception.Create('VEH export not found: UnloadVEH');
+      threadHandle:=NewKernelHandler.CreateRemoteThread(processhandle,nil,0,Pointer(address),nil,0,threadId);
+      if threadHandle=0 then raise Exception.Create('UnloadVEH thread failed: '+IntToStr(GetLastError));
       try
-        s.Add('CreateThread("vehdebug'+prefix+'.UnloadVEH")');
-        if autoassemble(s,false) then
-        begin
-          active:=false;
-          result:=true;
-        end;
+        if WaitForSingleObject(threadHandle,5000)<>WAIT_OBJECT_0 then
+          raise Exception.Create('UnloadVEH timed out');
+        active:=false;
+        result:=true;
       finally
-        s.free;
+        CloseHandle(threadHandle);
       end;
     except
+      on e: Exception do
+      begin
+        ferrorstring:=e.Message;
+        DebugLn('ce-cli VEH: '+e.Message);
+      end;
     end;
   end;
 
   if heartbeat<>nil then
   begin
+    {$ifdef CECLI}
+    DebugLn('ce-cli VEH: stopping heartbeat');
+    {$endif}
     heartbeat.Terminate;
     heartbeat.WaitFor;
     freeandnil(heartbeat);

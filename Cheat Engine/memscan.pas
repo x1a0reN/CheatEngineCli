@@ -732,6 +732,7 @@ type
     {$endif}
 
     attachedFoundlist: TObject;
+    FoundLists: TList;
 
 
     function GetLastScanWasRegionScan: boolean;
@@ -8955,6 +8956,12 @@ begin
 
 
 
+  if FoundLists<>nil then
+  begin
+    while FoundLists.Count>0 do
+      TFoundList(FoundLists[FoundLists.Count-1]).DetachFromScan;
+    FreeAndNil(FoundLists);
+  end;
   DeleteScanfolder;
 
   inherited Destroy;

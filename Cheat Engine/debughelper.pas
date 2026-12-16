@@ -25,6 +25,13 @@ type
 
   EDebuggerAttachException=class(Exception);
 
+  TCliBreakpointState = record
+    Address: PtrUInt;
+    Size, ThreadId, Method, Trigger, References: Integer;
+    Active, PendingDelete: Boolean;
+  end;
+  TCliBreakpointStates = array of TCliBreakpointState;
+
   TDebuggerthread = class(TThread)
   private
     eventhandler: TDebugEventHandler;
@@ -89,6 +96,7 @@ type
 
     procedure GetBreakpointList(address: uint_ptr; size: integer; var bplist: TBreakpointSplitArray);
     procedure defaultConstructorcode;
+    procedure RollbackBreakpoint(bp: PBreakpoint);
     procedure lockSettings;
     procedure WaitTillAttachedOrError;
     procedure setCurrentThread(x: TDebugThreadHandler);
@@ -112,6 +120,7 @@ type
     guiupdate: boolean; //set by a thread handler when it has updated the gui. (waitafterguiupdate uses this)
 
 
+    property Terminated;
     procedure cleanupDeletedBreakpoints(Idle: boolean=true; timeoutonly: boolean=true);
 
     function SetBreakpoint(breakpoint: PBreakpoint; UpdateForOneThread: TDebugThreadHandler=nil): boolean;
@@ -132,6 +141,7 @@ type
 
 
     procedure getBreakpointAddresses(var AddressList: TAddressArray);
+    function GetCliBreakpointStates: TCliBreakpointStates;
     function  isBreakpoint(address: uint_ptr; address2: uint_ptr=0; includeinactive: boolean=false): PBreakpoint;
     function  CodeFinderStop(codefinder: TFoundCodeDialog): boolean;
     function  setChangeRegBreakpoint(regmod: PRegisterModificationBP): PBreakpoint;
@@ -316,9 +326,6 @@ begin
   try
     try
       currentprocesid := 0;
-      {$ifdef windows}
-      DebugSetProcessKillOnExit(False); //do not kill the attached processes on exit
-      {$endif}
 
 
 
@@ -331,6 +338,8 @@ begin
         zeromemory(@processinfo,sizeof(processinfo));
 
         GetStartupInfo(@startupinfo);
+
+        CurrentDebuggerInterface.debuggerAttachStatus:='CreateProcess';
 
 
 
@@ -349,17 +358,26 @@ begin
         ) =false then
         begin
           error:=getlasterror;
+          {$ifdef CECLI}
+          raise Exception.Create('CreateProcess failed (win32Error='+IntToStr(error)+'): '+AnsiToUtf8(SysErrorMessage(error)));
+          {$else}
           MessageBox(0, pchar(Format(utf8toansi(rsCreateProcessFailed), [inttostr(error)])
             ), pchar(utf8toansi(rsDebuggerCrash)), MB_ICONERROR or mb_ok);
           exit;
+          {$endif}
         end;
 
 
+        currentprocesid:=processinfo.dwProcessId;
+        CloseHandle(processinfo.hThread);
+        CloseHandle(processinfo.hProcess);
+        CurrentDebuggerInterface.debuggerAttachStatus:='Waiting for initial debug event';
+        if not DebugSetProcessKillOnExit(False) then
+          raise Exception.Create('DebugSetProcessKillOnExit failed: '+IntToStr(GetLastError));
         processhandler.processid:=processinfo.dwProcessId;
         Open_Process;
         symhandler.reinitialize(true);
 
-        closehandle(processinfo.hProcess);
         {$else}
         raise exception.create('Process creation with debugger is not yet supported');
         {$endif}
@@ -452,7 +470,11 @@ begin
         end;
 
         {$ifdef windows}
+        {$ifdef CECLI}
+        DebugLn(errormessage);
+        {$else}
         messagebox(0, pchar(errormessage), '', 0);
+        {$endif}
         {$else}
         errormessage:=utf8toansi(rsDebuggerCrash)+':'+e.message+rsLastLocation+inttostr(execlocation)+')';
         synchronize(showerror);
@@ -470,6 +492,9 @@ begin
 
     if currentprocesid <> 0 then
     begin
+      {$ifdef CECLI}
+      DebugLn('ce-cli debugger: stopping backend');
+      {$endif}
       outputdebugstring('calling DebugActiveProcessStop');
       debuggerinterfaceAPIWrapper.DebugActiveProcessStop(currentprocesid)
     end
@@ -489,6 +514,10 @@ end;
 procedure TDebuggerThread.terminate;
 var i: integer;
 begin
+  inherited terminate;
+  {$ifdef CECLI}
+  DebugLn('ce-cli debugger: removing breakpoints');
+  {$endif}
   //remove all breakpoints
   for i:=0 to BreakpointList.Count-1 do
     RemoveBreakpoint(PBreakpoint(BreakpointList[i]));
@@ -496,9 +525,11 @@ begin
 
   //tell all events to stop waiting and continue the debug loop. (that now has no breakpoints set)
   ContinueDebugging(co_run);
+  {$ifdef CECLI}
+  DebugLn('ce-cli debugger: continue requested');
+  {$endif}
 
   fRunning:=false;
-  inherited terminate; //and the normal terminate telling the thread to stop
 
 
 end;
@@ -571,7 +602,7 @@ begin
               if bp^.traceendcondition<>nil then
                 Strdispose(bp^.traceendcondition);
 
-              if assigned(bp^.OnBreakpoint) then
+              if (bp^.owner=nil) and assigned(bp^.OnBreakpoint) then
                 LuaCaller.CleanupLuaCall(TMethod(bp^.OnBreakpoint));
 
               execlocation:=5023;
@@ -889,6 +920,7 @@ end;
 
 begin
   //issue: If a breakpoint is being handled and this is called, dr6 gets reset to 0 in windows 7, making it impossible to figure out what caused the breakpoint
+  Result:=False;
 
   if breakpoint^.markedfordeletion then exit;
 
@@ -1184,7 +1216,10 @@ begin
       //int3 bp
       breakpoint^.active := True;
       vpe:=(SkipVirtualProtectEx=false) and VirtualProtectEx(processhandle, pointer(breakpoint.address), 1, PAGE_EXECUTE_READWRITE, oldprotect);
-      WriteProcessMemory(processhandle, pointer(breakpoint.address), @int3byte, 1, bw);
+      AllThreadsAreSet:=WriteProcessMemory(processhandle, pointer(breakpoint.address), @int3byte, 1, bw) and (bw=1);
+      breakpoint^.active:=AllThreadsAreSet;
+      if AllThreadsAreSet then
+        FlushInstructionCache(processhandle, pointer(breakpoint.address), 1);
       if vpe then
         VirtualProtectEx(processhandle, pointer(breakpoint.address), 1, oldprotect, oldprotect);
     end;
@@ -1573,6 +1608,23 @@ begin
 
 end;
 
+procedure TDebuggerThread.RollbackBreakpoint(bp: PBreakpoint);
+var i: Integer; item: PBreakpoint;
+begin
+  debuggercs.Enter;
+  try
+    while bp^.owner<>nil do bp:=bp^.owner;
+    for i:=0 to BreakpointList.Count-1 do
+    begin
+      item:=PBreakpoint(BreakpointList[i]);
+      if (item=bp) or (item^.owner=bp) then item^.OnBreakpoint:=nil;
+    end;
+    RemoveBreakpoint(bp);
+  finally
+    debuggercs.Leave;
+  end;
+end;
+
 procedure TDebuggerThread.RemoveBreakpoint(breakpoint: PBreakpoint);
 var
   i,j: integer;
@@ -1727,7 +1779,13 @@ begin
     BreakpointList.Add(newbp);
     //apply this breakpoint
 
-    SetBreakpoint(newbp);
+    try
+      if not SetBreakpoint(newbp) then
+        raise Exception.Create('Breakpoint installation failed');
+    except
+      RollbackBreakpoint(newbp);
+      raise;
+    end;
   finally
     debuggercs.leave;
   end;
@@ -2633,6 +2691,29 @@ end;
 
 
 
+function TDebuggerThread.GetCliBreakpointStates: TCliBreakpointStates;
+var i: Integer; bp: PBreakpoint;
+begin
+  debuggercs.Enter;
+  try
+    SetLength(Result, BreakpointList.Count);
+    for i:=0 to BreakpointList.Count-1 do
+    begin
+      bp:=PBreakpoint(BreakpointList[i]);
+      Result[i].Address:=bp^.address;
+      Result[i].Size:=bp^.size;
+      Result[i].ThreadId:=bp^.ThreadID;
+      Result[i].Method:=Ord(bp^.breakpointMethod);
+      Result[i].Trigger:=Ord(bp^.breakpointTrigger);
+      Result[i].References:=bp^.referencecount;
+      Result[i].Active:=bp^.active;
+      Result[i].PendingDelete:=bp^.markedfordeletion;
+    end;
+  finally
+    debuggercs.Leave;
+  end;
+end;
+
 procedure TDebuggerThread.getBreakpointAddresses(var AddressList: TAddressArray);
 var i: integer;
 begin
@@ -2863,6 +2944,9 @@ begin
 
       if usableDebugReg = -1 then
       begin
+        {$ifdef CECLI}
+        raise Exception.Create(rsAllDebugRegistersAreUsedUp);
+        {$endif}
         if askforsoftwarebp then
         begin
           if not (dbcSoftwareBreakpoint in CurrentDebuggerInterface.DebuggerCapabilities) then
@@ -2942,11 +3026,16 @@ begin
 
 
       result:=AddBreakpoint(nil, bplist[0].address, bplist[0].size, bptWrite, bpm, bo_Break, usableDebugreg,  nil, tid, nil, nil, 0, nil, OnBreakpoint);
+      try
       for i:=1 to length(bplist)-1 do
       begin
         usableDebugReg:=GetUsableDebugRegister(bptwrite);
-        if usableDebugReg=-1 then exit;
+        if usableDebugReg=-1 then raise Exception.Create(rsAllDebugRegistersAreUsedUp);
         AddBreakpoint(result, bplist[i].address, bplist[i].size, bptWrite, bpm, bo_Break, usableDebugreg,  nil, tid, nil,nil, 0, nil, OnBreakpoint);
+      end;
+      except
+        RollbackBreakpoint(result);
+        raise;
       end;
     end
     else
@@ -2998,11 +3087,16 @@ begin
       GetBreakpointList(address, size, bplist);
 
       result:=AddBreakpoint(nil, bplist[0].address, bplist[0].size, bptAccess, bpmDebugRegister, bo_Break, usableDebugreg, nil, tid, nil, nil, 0, nil, OnBreakpoint);
+      try
       for i:=1 to length(bplist)-1 do
       begin
         usableDebugReg:=GetUsableDebugRegister(bptAccess);
-        if usableDebugReg=-1 then exit;
+        if usableDebugReg=-1 then raise Exception.Create(rsAllDebugRegistersAreUsedUp);
         AddBreakpoint(result, bplist[i].address,  bplist[i].size, bptAccess, bpmDebugRegister, bo_Break, usableDebugreg, nil, tid, nil, nil, 0, nil, OnBreakpoint);
+      end;
+      except
+        RollbackBreakpoint(result);
+        raise;
       end;
     end
     else
@@ -3271,6 +3365,11 @@ begin
 
     if result<>wrSignaled then
     begin
+      {$ifdef CECLI}
+      errormessage:='Debugger attach timed out after '+IntToStr(timeout)+' ms; stage='+CurrentDebuggerInterface.debuggerAttachStatus;
+      DebugLn(errormessage);
+      raise EDebuggerAttachException.Create(errormessage);
+      {$else}
       frmDebuggerAttachTimeout:=tfrmDebuggerAttachTimeout.Create(application);
       frmDebuggerAttachTimeout.event:=OnAttachEvent;
 
@@ -3283,6 +3382,7 @@ begin
       if mresult=mrok then break;
 
       userWantsToAttach:=mresult<>mrCancel;
+      {$endif}
     end
     else
       break;
@@ -3290,6 +3390,13 @@ begin
   end;
 
   Result := OnAttachEvent.WaitFor(50);
+  if Terminated then
+  begin
+    if errormessage<>'' then raise EDebuggerAttachException.Create(errormessage);
+    if CurrentDebuggerInterface.errorstring<>'' then
+      raise EDebuggerAttachException.Create(CurrentDebuggerInterface.errorstring);
+    raise EDebuggerAttachException.Create(rsDebuggerFailedToAttach);
+  end;
   if result<>wrSignaled then
   begin
     raise exception.create(rsDebuggerFailedToAttach)
@@ -3511,7 +3618,7 @@ begin
 end;
 
 destructor TDebuggerthread.Destroy;
-var i: integer;
+var i: integer; bp: PBreakpoint;
 begin
   if neverstarted=false then
   begin
@@ -3542,7 +3649,12 @@ begin
   if breakpointlist <> nil then
   begin
     for i := 0 to breakpointlist.Count - 1 do
-      freemem(breakpointlist.Items[i]);
+    begin
+      bp:=PBreakpoint(breakpointlist.Items[i]);
+      if (bp^.owner=nil) and Assigned(bp^.OnBreakpoint) then
+        LuaCaller.CleanupLuaCall(TMethod(bp^.OnBreakpoint));
+      FreeMem(bp);
+    end;
 
     FreeAndNil(breakpointlist);
   end;

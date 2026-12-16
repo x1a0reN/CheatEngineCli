@@ -3431,7 +3431,7 @@ initialization
   vmcall2:=vmcall2Unsupported;
   {$ifdef windows}
 
-  {$ifndef NOVMX}
+  {$if not defined(NOVMX) and not defined(CECLI)}
   if isDBVMCapable then
   begin
     if isamd then

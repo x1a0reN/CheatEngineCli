@@ -123,9 +123,15 @@ uses
   DisAssemblerARM32, frmAnchorEditor, disassemblerArm32Thumb, iptnative,
   iptlogdisplay, LuaVirtualStringTree, userbytedisassembler,
   LuaNetworkInterface, libcepack, symbolsync, gdbserverconnectdialog,
-  GDBServerDebuggerInterface;
+  GDBServerDebuggerInterface, CeCliRunner;
 
+{$IFDEF CECLI}
+// CLI 使用固定的应用资源；新增项由资源编译器合并到原资源树。
+{$R cecli-app.res}
+{$R cecli-resource.res}
+{$ELSE}
 {$R cheatengine.res}
+{$ENDIF}
 {$IFDEF windows}
 //{$R manifest.res}  //lazarus now has this build in (but sucks as it explicitly turns of dpi aware)
 //{$R Sounds.rc}
@@ -136,12 +142,14 @@ uses
 
 {$ENDIF}
 
+{$IFNDEF CECLI}
 {$R sounds.res}
 {$ifdef altname}
 {$R Images_alt.res}
 {$else}
 {$R Images.res}
 {$endif}
+{$ENDIF}
 
 
 
@@ -281,16 +289,21 @@ begin
 end;
 
 var
-  i: integer;
-
-  ff: TFormFucker;
-  r: TRegistry;
-
-  path: string;
+  cliExitCode: integer;
   noautorun: boolean;
 
+{$ifdef windows}
+procedure CliExitProcess(ExitCode: dword); stdcall;
+  external 'kernel32.dll' name 'ExitProcess';
+{$endif}
+
 begin
-  Application.Title:='Cheat Engine 7.5';
+  InitializeCliLogging;
+  {$IFDEF CECLI}
+  Application.Title:='';
+  {$ELSE}
+  Application.Title:='Cheat Engine CLI';
+  {$ENDIF}
  //'Cheat Engine 7.3';
   {$ifdef darwin}
   macPortFixRegPath;
@@ -305,92 +318,12 @@ begin
 
 
   overridefont:=nil;
-  noautorun:=false;
+  noautorun:=true;
 
   getcedir;
   doTranslation;
 
-
-  //first check if this is a trainer.
   istrainer:=false;
-  for i:=1 to Paramcount do
-  begin
-    if pos('.CETRAINER', uppercase(ParamStr(i)))>0 then
-    begin
-      istrainer:=true; //a trainer could give some extra parameters like dpiaware , but that is fine
-
-      if pos('CET_TRAINER.CETRAINER', uppercase(ParamStr(i)))>0 then
-        isExeTrainer:=true;
-
-      break;
-    end;
-  end;
-
-  if istrainer then setScaledTrue;
-
-
-  if not istrainer then
-  begin
-    //check the user preferences
-    {$ifdef darwin}
-    macPortFixRegPath;
-    {$endif}
-
-    r := TRegistry.Create;
-
-    r.RootKey := HKEY_CURRENT_USER;
-
-    if r.OpenKey('\Software\'+strCheatEngine,false) then
-    begin
-      if r.ValueExists('RunAsAdmin') then
-      begin
-        if r.readbool('RunAsAdmin') then
-        begin
-          askAboutRunningAsAdmin:=false;
-          requiresAdmin;
-        end;
-      end;
-
-      if r.ValueExists('Override Default Font') then
-      begin
-        if r.ReadBool('Override Default Font') then
-        begin
-          if r.OpenKey('Font', false) then
-          begin
-            overridefont:=TFont.create;
-            LoadFontFromRegistry(overridefont,r);
-
-            ff:=TFormFucker.Create;
-            screen.AddHandlerFormAdded(@ff.addFormEvent);
-
-          end;
-        end;
-      end;
-    end;
-  end;
-
-  for i:=1 to Paramcount do
-  begin
-    if Copy(uppercase(ParamStr(i)),1,9)='FONTSIZE=' then
-    begin
-      try
-        if overridefont=nil then
-          overridefont:=TFont.create;
-
-        overridefont.size:=strtoint(copy(ParamStr(i), 10, length(ParamStr(i))));
-        ff:=TFormFucker.Create;
-        screen.AddHandlerFormAdded(@ff.addFormEvent);
-
-      except
-      end;
-    end;
-
-    if uppercase(ParamStr(i))='NOAUTORUN' then  //don't load any extentions yet
-      noautorun:=true;
-  end;
-
-
-
   symhandlerInitialize;
 
   Application.ShowMainForm:=false;
@@ -404,18 +337,23 @@ begin
   Application.CreateForm(TfrmMacUmm, frmMacUmm);
   {$endif}
 
+  {$IFDEF CECLI}
+  ConfigureHeadlessEnvironment;
+  {$ELSE}
   initcetitle;
+  {$ENDIF}
   {$ifdef darwin}
   macPortFixRegPath;
   {$endif}
 
   InitializeLuaScripts(noautorun);
 
-  handleparameters;
-
-  OutputDebugString('Starting CE');
-
-
-  Application.Run;
+  cliExitCode:=RunCli;
+  ce_closeCE;
+  Flush(Output);
+  {$ifdef windows}
+  CliExitProcess(cliExitCode);
+  {$else}
+  Halt(cliExitCode);
+  {$endif}
 end.
-

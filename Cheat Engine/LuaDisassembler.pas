@@ -159,6 +159,14 @@ begin
   lua_pushstring(L, ldd.commentsoverride);
   lua_settable(L, t);
 
+  lua_pushstring(L,'prefix');
+  lua_pushstring(L, ldd.prefix);
+  lua_settable(L, t);
+
+  lua_pushstring(L,'prefixSize');
+  lua_pushinteger(L, ldd.prefixsize);
+  lua_settable(L, t);
+
   lua_pushstring(L, 'bytes');
   lua_newtable(L);
   temptable:=lua_gettop(L);
@@ -168,6 +176,33 @@ begin
     lua_pushinteger(L, ldd.Bytes[i]);
     lua_settable(L, temptable);
   end;
+  lua_settable(L, t);
+
+  lua_pushstring(L, 'separatorCount');
+  lua_pushinteger(L, ldd.SeperatorCount);
+  lua_settable(L, t);
+
+  lua_pushstring(L, 'separators');
+  lua_newtable(L);
+  temptable:=lua_gettop(L);
+  for i:=0 to ldd.SeperatorCount-1 do
+  begin
+    lua_pushinteger(L, i+1);
+    lua_pushinteger(L, ldd.Seperators[i]);
+    lua_settable(L, temptable);
+  end;
+  lua_settable(L, t);
+
+  lua_pushstring(L, 'dataSize');
+  lua_pushinteger(L, ldd.datasize);
+  lua_settable(L, t);
+
+  lua_pushstring(L, 'hasSib');
+  lua_pushboolean(L, ldd.hasSib);
+  lua_settable(L, t);
+
+  lua_pushstring(L, 'ripRelative');
+  lua_pushinteger(L, ldd.riprelative);
   lua_settable(L, t);
 
   lua_pushstring(L, 'modrmValueType');

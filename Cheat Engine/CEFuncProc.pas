@@ -354,6 +354,10 @@ type
 var
   systeminfo: SYSTEM_INFO;
 
+{$ifdef windows}
+function EnsureProcessDebugPrivilege: boolean;
+{$endif}
+
 
 implementation
 
@@ -2178,11 +2182,48 @@ begin
 
 end;
 
+{$ifdef windows}
+function EnsureProcessDebugPrivilege: boolean;
+var
+  TokenHandle: THandle;
+  Tp, Prev: TOKEN_PRIVILEGES;
+  ReturnLength: DWORD;
+begin
+  Result := False;
+  TokenHandle := 0;
+  if not OpenProcessToken(GetCurrentProcess, TOKEN_QUERY or TOKEN_ADJUST_PRIVILEGES, TokenHandle) then
+    Exit;
+  try
+    ZeroMemory(@Tp, SizeOf(Tp));
+    ZeroMemory(@Prev, SizeOf(Prev));
+    ReturnLength := 0;
+    if LookupPrivilegeValue(nil, 'SeDebugPrivilege', Tp.Privileges[0].Luid) then
+    begin
+      Tp.PrivilegeCount := 1;
+      Tp.Privileges[0].Attributes := SE_PRIVILEGE_ENABLED;
+      Result := AdjustTokenPrivileges(TokenHandle, False, Tp, SizeOf(Tp), Prev, ReturnLength) and
+        (GetLastError = ERROR_SUCCESS);
+    end;
+  finally
+    CloseHandle(TokenHandle);
+  end;
+end;
+{$endif}
+
 procedure Open_Process;
 begin
   {$ifndef netclient}
   ProcessHandler.ProcessHandle:=NewKernelHandler.OpenProcess(ifthen(GetSystemType<=6,$1f0fff, process_all_access) ,false,ProcessID);
   le:=GetLastError;
+  {$ifdef windows}
+  {$ifdef CECLI}
+  if (ProcessHandler.ProcessHandle=0) and (le=ERROR_ACCESS_DENIED) and EnsureProcessDebugPrivilege then
+  begin
+    ProcessHandler.ProcessHandle:=NewKernelHandler.OpenProcess(ifthen(GetSystemType<=6,$1f0fff, process_all_access) ,false,ProcessID);
+    le:=GetLastError;
+  end;
+  {$endif}
+  {$endif}
   {$endif}
 end;
           {
@@ -3040,6 +3081,9 @@ var reg: tregistry;
     m: TMonitor;
 begin
   result:=false;
+  {$IFDEF CECLI}
+  exit;
+  {$ENDIF}
 
   buf:=nil;
   try
@@ -3964,6 +4008,7 @@ initialization
   askAboutRunningAsAdmin:=false;
   {$ifdef windows}
   runningAsAdmin:=IsWindowsAdmin;
+  {$ifndef CECLI}
   if runningAsAdmin then
   begin
     h:=OpenSCManager(nil,nil,GENERIC_READ or GENERIC_WRITE);
@@ -3972,6 +4017,7 @@ initialization
     else
       CloseServiceHandle(h);
   end;
+  {$endif}
   {$endif}
 
   if not assigned(OpenProcess) then
@@ -3985,7 +4031,11 @@ initialization
   end;
 
 
+  {$ifdef CECLI}
+  ownprocesshandle := GetCurrentProcess;
+  {$else}
   ownprocesshandle := OpenProcess(ifthen(GetSystemType<=6,$1f0fff, process_all_access), True, GetCurrentProcessId);
+  {$endif}
 
 
 

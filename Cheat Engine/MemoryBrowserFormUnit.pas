@@ -901,6 +901,10 @@ end;
 procedure TMemoryBrowser.setCaption(c: string);
 var cr3pos, cr3posend: integer;
 begin
+  {$IFDEF CECLI}
+  inherited caption:='';
+  exit;
+  {$ENDIF}
   cr3pos:=pos(' (CR3 ',c);
   if (fcr3<>0) and (cr3pos=0) then //add the statement which CR3 this is
     c:=c+' (CR3 '+inttohex(fcr3,8)+')';
@@ -2861,6 +2865,17 @@ begin
   {$endif}
 
   f:=TFont.create;
+  {$IFDEF CECLI}
+  try
+    inherited caption:='';
+    if Timer2<>nil then Timer2.Enabled:=false;
+    f.assign(scrollbox1.font);
+    f.size:=12;
+    setRegisterPanelFont(f);
+  finally
+    f.free;
+  end;
+  {$ELSE}
   reg:=Tregistry.Create;
   try
     if reg.OpenKey('\Software\'+strCheatEngine+'\Disassemblerview '+inttostr(screen.PixelsPerInch)+'\Font'+darkmodestring,false) then
@@ -2968,6 +2983,7 @@ begin
     f.free;
     reg.free;
   end;
+  {$ENDIF}
 
 
 

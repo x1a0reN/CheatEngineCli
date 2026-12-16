@@ -6,15 +6,17 @@ interface
 
 function RunCli: Integer;
 procedure InitializeCliLogging;
+procedure ConfigureHeadlessEnvironment;
 
 implementation
 
 uses
   Classes, SysUtils, Forms, ComCtrls, StdCtrls, Windows, ShellApi, LazUTF8,
-  LazFileUtils, fpjson, jsonparser, LazLogger, LazLoggerBase,
+  LazFileUtils, fpjson, jsonparser, LazLogger, LazLoggerBase, InterfaceBase,
   LuaHandler, lua, lauxlib, CEFuncProc, PointerscanController,
   PointerscanresultReader, pluginexports, ProcessHandlerUnit, symbolhandler,
-  CeCliNative, MainUnit2, CeCliKernelBridge;
+  CeCliNative, MainUnit, MainUnit2, MemoryBrowserFormUnit, formsettingsunit,
+  AdvancedOptionsUnit, CommentsUnit, TypePopup, CeCliKernelBridge;
 
 const
   InvalidHandle = THandle(-1);
@@ -163,6 +165,33 @@ begin
   SetTextCodePage(System.ErrOutput, CP_UTF8);
   // 在创建 LCL 窗体前隔离原生日志，不依赖调用方设置环境变量。
   LazLoggerBase.DebugLogger := TCliDiagnosticLogger.Create;
+end;
+
+function ClearOwnWindowTitleProc(Wnd: HWND; Param: LPARAM): BOOL; stdcall;
+var
+  WndPid: DWORD;
+begin
+  WndPid := 0;
+  GetWindowThreadProcessId(Wnd, @WndPid);
+  if WndPid = DWORD(Param) then
+    SetWindowTextW(Wnd, '');
+  Result := True;
+end;
+
+procedure ConfigureHeadlessEnvironment;
+begin
+  // 无头命令行模式不显示图形窗体，统一清空隐藏窗体标题。
+  CEnorm := 'CLI Host';
+  Application.Title := '';
+  if MainForm <> nil then MainForm.Caption := '';
+  if MemoryBrowser <> nil then MemoryBrowser.Caption := '';
+  if formSettings <> nil then formSettings.Caption := '';
+  if AdvancedOptions <> nil then AdvancedOptions.Caption := '';
+  if Comments <> nil then Comments.Caption := '';
+  if TypeForm <> nil then TypeForm.Caption := '';
+  if (WidgetSet <> nil) and (WidgetSet.AppHandle <> 0) then
+    SetWindowTextW(WidgetSet.AppHandle, '');
+  EnumWindows(@ClearOwnWindowTitleProc, LPARAM(GetCurrentProcessId));
 end;
 
 procedure LoadCliArguments;

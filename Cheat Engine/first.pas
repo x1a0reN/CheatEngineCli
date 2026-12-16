@@ -77,6 +77,9 @@ initialization
 
   if not hassetdpiaware then
   begin
+    {$IFDEF CECLI}
+    setDPIAware;
+    {$ELSE}
     //check the registry
     r := TRegistry.Create;
     r.RootKey := HKEY_CURRENT_USER;
@@ -99,6 +102,7 @@ initialization
 
     r.free;
     r:=nil;
+    {$ENDIF}
   end;
 {$endif}
 

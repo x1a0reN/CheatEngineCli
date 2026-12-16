@@ -42,6 +42,11 @@ var
 begin
   result:=0;
   foundlist:=luaclass_getClassObject(L);
+  if foundlist.memscan=nil then
+  begin
+    lua_pushstring(L, 'FoundList is detached: its MemScan has been destroyed');
+    exit(lua_error(L));
+  end;
   foundlist.Initialize;
 end;
 

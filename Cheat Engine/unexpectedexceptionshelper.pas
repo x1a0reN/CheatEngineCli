@@ -240,6 +240,9 @@ var
   l: tstringlist;
   i: integer;
 begin
+  {$IFDEF CECLI}
+  Exit;
+  {$ENDIF}
   {$ifdef darwin}
   macPortFixRegPath;
   {$endif}

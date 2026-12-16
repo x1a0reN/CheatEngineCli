@@ -273,6 +273,10 @@ initialization
     for i:=1 to Paramcount do
       if uppercase(ParamStr(i))='NOTDARK' then exit;
 
+    {$IFDEF CECLI}
+    exit;
+    {$ENDIF}
+
     reg:=tregistry.create;
     try
       Reg.RootKey := HKEY_CURRENT_USER;

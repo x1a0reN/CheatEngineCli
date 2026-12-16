@@ -4935,7 +4935,8 @@ begin
     //first see if it is a symbol
     symbolloadervalid.beginread;
     try
-      if (symbolloaderthread<>nil) then
+      // 外部注册列表独立于后台符号加载线程，CLI 禁用后台加载时仍须查询。
+      if (symbolloaderthread<>nil) or (Length(symbollists)>0) then
       begin
         //if isloaded then
         begin
@@ -4990,7 +4991,7 @@ begin
           end
           else
           begin
-            if symbolloaderthread.isloading and important then
+            if (symbolloaderthread<>nil) and symbolloaderthread.isloading and important then
             begin
               result:=symbolloaderthread.getSymbolFromAddress(address);
 
@@ -5476,7 +5477,8 @@ begin
               //check the symbols
 //              if (symbolloaderthread<>nil) then
 
-              if (symbolloaderthread<>nil) then
+              // 完整签名列表不依赖后台 PDB/导出加载线程。
+              if (symbolloaderthread<>nil) or (Length(symbollists)>0) then
               begin
 
                 //it's not a valid address, it's not a calculation, it's not a modulename+offset, so lets see if it's a symbol
@@ -5547,7 +5549,7 @@ begin
                     end;
                  // end;
 
-                  if symbolloaderthread.isloading and (waitforsymbols) then
+                  if (symbolloaderthread<>nil) and symbolloaderthread.isloading and (waitforsymbols) then
                   begin
                     a:=symbolloaderthread.getAddressFromSymbol(tokens[i]);
                     if a<>0 then
@@ -6827,6 +6829,7 @@ var
   usedtempdir: string;
 begin
   databasepath:='';
+  {$IFNDEF CECLI}
   reg:=Tregistry.Create; //do this as the settings may not have been loaded yet
   try
     Reg.RootKey := HKEY_CURRENT_USER;
@@ -6843,6 +6846,7 @@ begin
   finally
     reg.free;
   end;
+  {$ENDIF}
 
   if dontusetempdir then
     usedtempdir:=alt;

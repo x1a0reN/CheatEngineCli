@@ -91,12 +91,38 @@ begin
   end;
 end;
 
+procedure EnableBridgePrivilege(const Name: PChar);
+var
+  Token: THandle;
+  Tp, Prev: TOKEN_PRIVILEGES;
+  RetLen: DWORD;
+begin
+  Token := 0;
+  if not OpenProcessToken(GetCurrentProcess, TOKEN_QUERY or TOKEN_ADJUST_PRIVILEGES, Token) then
+    Exit;
+  try
+    ZeroMemory(@Tp, SizeOf(Tp));
+    ZeroMemory(@Prev, SizeOf(Prev));
+    RetLen := 0;
+    if LookupPrivilegeValue(nil, Name, Tp.Privileges[0].Luid) then
+    begin
+      Tp.PrivilegeCount := 1;
+      Tp.Privileges[0].Attributes := SE_PRIVILEGE_ENABLED;
+      AdjustTokenPrivileges(Token, False, Tp, SizeOf(Tp), Prev, RetLen);
+    end;
+  finally
+    CloseHandle(Token);
+  end;
+end;
+
 procedure AttachBridge;
 var
   Candidates: TStringList;
   I: Integer;
   Tried: string;
 begin
+  EnableBridgePrivilege('SeDebugPrivilege');
+  EnableBridgePrivilege('SeLoadDriverPrivilege');
   WriteLn(ErrOutput, 'CEBRIDGE attach start');
   Candidates := CandidatePaths;
   Tried := '';

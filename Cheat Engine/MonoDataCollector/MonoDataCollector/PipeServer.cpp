@@ -2639,30 +2639,17 @@ void CPipeServer::InvokeMethod(void)
 void CPipeServer::LoadAssemblyFromFile(void)
 {
 	char* imageName = ReadString();
-	if (il2cpp)
+	void* assembly = nullptr;
+	if (!il2cpp)
 	{
-		WriteQword(0);
-	}
-	else
-	{
-
-		int status;
+		int status = 0;
 		void* domain = (void*)mono_get_root_domain();
 		mono_domain_set(domain, FALSE);
-
-		void* assembly = mono_assembly_open(imageName, &status);
-		void* image = mono_assembly_get_image(assembly);
-		void* c = mono_class_from_name(image, (char*)"", (char*)"test");
-
-		WriteQword((UINT_PTR)assembly);
-
-		if (mono_jit_exec)
-		{
-			int argc;
-			char* argv = (char*)"BLA";
-			mono_jit_exec(domain, assembly, 1, &argv);
-		}
+		assembly = mono_assembly_open(imageName, &status);
 	}
+	// 加载不执行程序集入口；库没有 Main，失败时返回空句柄。
+	free(imageName);
+	WriteQword((UINT_PTR)assembly);
 }
 
 std::string CPipeServer::GetFullTypeNameStr(void* klass, char isKlass, int nameformat)

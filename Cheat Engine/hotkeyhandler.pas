@@ -813,7 +813,9 @@ initialization
 
   CSKeys:=TCriticalSection.Create;
 
+  {$IFNDEF CECLI}
   InitializeHotkeyHandler;
+  {$ENDIF}
 
 
 finalization

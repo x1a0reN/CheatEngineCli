@@ -4714,6 +4714,9 @@ var
   islua: boolean;
   oldpos: integer;
 begin
+  {$IFDEF CECLI}
+  Exit;
+  {$ENDIF}
   reg := tregistry.Create;
   oldpos:=vartype.ItemIndex;
   vartype.OnChange := nil;
@@ -6026,6 +6029,11 @@ begin
 
   InternalLuaFiles := TLuaFileList.Create;
 
+  {$IFDEF CECLI}
+  Caption := '';
+  if UpdateTimer <> nil then UpdateTimer.Enabled := False;
+  if UpdateFoundlisttimer <> nil then UpdateFoundlisttimer.Enabled := False;
+  {$ELSE}
   rs := TResourceStream.Create(HInstance, 'BUILDIN_ACTIVATE', RT_RCDATA);
   InternalLuaFiles.Add(TLuaFile.Create('Activate', rs));
   freeandnil(rs);
@@ -6034,6 +6042,7 @@ begin
   rs := TResourceStream.Create(HInstance, 'BUILDIN_DEACTIVATE', RT_RCDATA);
   InternalLuaFiles.Add(TLuaFile.Create('Deactivate', rs));
   freeandnil(rs);
+  {$ENDIF}
 
 
   dir:=cereg.readString('Initial tables dir');
@@ -6077,7 +6086,11 @@ begin
   frmLuaTableScript := TfrmAutoInject.Create(self);
   frmLuaTableScript.ScriptMode := smLua;
 
+  {$IFDEF CECLI}
+  frmLuaTableScript.Caption := '';
+  {$ELSE}
   frmLuaTableScript.Caption := rsLuaScriptCheatTable;
+  {$ENDIF}
   frmLuaTableScript.Save1.OnClick := miSave.onclick;
   frmLuaTableScript.SaveAs1.OnClick:= save1.OnClick;
   frmLuaTableScript.Name := 'frmLuaTableScript';
@@ -6089,6 +6102,7 @@ begin
 
   tokenhandle := 0;
   {$ifdef windows}
+  {$ifndef CECLI}
   if ownprocesshandle <> 0 then
   begin
     if OpenProcessToken(ownprocesshandle, TOKEN_QUERY or TOKEN_ADJUST_PRIVILEGES,
@@ -6251,6 +6265,7 @@ begin
   end;
 
   {$endif}
+  {$endif}
 
 
   tempbitmap := TBitmap.Create;
@@ -6379,7 +6394,9 @@ begin
 
 
   {$ifdef windows}
+  {$ifndef CECLI}
   XInputMessages(true);
+  {$endif}
   {$endif}
 
   luaclass_newClass(luavm, self);
@@ -8643,6 +8660,7 @@ begin
 
   logo.Width:=settingsbutton.width;
 
+  {$IFNDEF CECLI}
   {$ifdef altname}
   rname:='IMAGES_ALT_CELOGO';
   {$else}
@@ -8683,6 +8701,7 @@ begin
   end;
 
   logo.Height:=trunc((logo.Width / logo.picture.Width)*logo.picture.Height);
+  {$ENDIF}
 
   sbOpenProcess.BorderSpacing.Around:=ScaleX(sbOpenProcess.BorderSpacing.Around, 96);
   loadbutton.BorderSpacing.Top:=sbOpenProcess.BorderSpacing.Around;

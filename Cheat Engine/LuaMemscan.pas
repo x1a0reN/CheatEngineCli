@@ -158,6 +158,27 @@ begin
 
 end;
 
+function memscan_isDone(L: Plua_State): integer; cdecl;
+var
+  memscan: Tmemscan;
+begin
+  memscan:=luaclass_getClassObject(L);
+  lua_pushboolean(L, memscan.waittillreallydone(0));
+  result:=1;
+end;
+
+function memscan_terminate(L: Plua_State): integer; cdecl;
+var
+  memscan: Tmemscan;
+  paramstart, paramcount: integer;
+  force: boolean;
+begin
+  memscan:=luaclass_getClassObject(L, @paramstart, @paramcount);
+  force:=(paramcount>0) and lua_toboolean(L, paramstart);
+  memscan.TerminateScan(force);
+  result:=0;
+end;
+
 function memscan_getAttachedFoundlist(L: Plua_State): integer; cdecl;
 var
   memscan: Tmemscan;
@@ -301,6 +322,8 @@ begin
   luaclass_addClassFunctionToTable(L, metatable, userdata, 'nextScan', memscan_nextScan);
   luaclass_addClassFunctionToTable(L, metatable, userdata, 'newScan', memscan_newScan);
   luaclass_addClassFunctionToTable(L, metatable, userdata, 'waitTillDone', memscan_waitTillDone);
+  luaclass_addClassFunctionToTable(L, metatable, userdata, 'isDone', memscan_isDone);
+  luaclass_addClassFunctionToTable(L, metatable, userdata, 'terminate', memscan_terminate);
   luaclass_addClassFunctionToTable(L, metatable, userdata, 'getProgress', memscan_getProgress);
   luaclass_addClassFunctionToTable(L, metatable, userdata, 'saveCurrentResults', memscan_saveCurrentResults);
   luaclass_addClassFunctionToTable(L, metatable, userdata, 'getSavedResultList', memscan_getSavedResultList);

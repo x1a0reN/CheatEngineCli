@@ -2450,8 +2450,10 @@ var p: ^tp;
 
   startupinfo: windows.STARTUPINFO;
   processinfo: windows.PROCESS_INFORMATION;
+  errorCode: DWORD;
 {$endif}
 begin
+  result:=nil;
   {$ifdef windows}
   p:=params;
 
@@ -2480,9 +2482,19 @@ begin
         pchar(extractfilepath(p.path)), //lpCurrentDirectory
         @startupinfo, //lpStartupInfo
         @processinfo //lpProcessInformation
-      )=false then exit;
+      )=false then
+      begin
+        errorCode:=GetLastError;
+        {$ifdef CECLI}
+        raise Exception.Create('CreateProcess failed (win32Error='+IntToStr(errorCode)+'): '+AnsiToUtf8(SysErrorMessage(errorCode)));
+        {$else}
+        exit;
+        {$endif}
+      end;
 
       processhandler.processid:=processinfo.dwProcessId;
+      CloseHandle(processinfo.hThread);
+      CloseHandle(processinfo.hProcess);
       Open_Process;
     end;
 
@@ -2491,7 +2503,11 @@ begin
     mainform.ProcessLabel.caption:=inttohex(processid,8)+'-'+p.path;
     result:=pointer(1);
   except
+    {$ifdef CECLI}
+    raise;
+    {$else}
     result:=nil;
+    {$endif}
 
   end;
   {$endif}

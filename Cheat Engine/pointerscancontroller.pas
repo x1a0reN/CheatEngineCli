@@ -5219,7 +5219,7 @@ begin
   scanner.mustEndWithSpecificOffsetMaxDeviation:=mustEndWithSpecificOffsetMaxDeviation;
   scanner.mustendwithoffsetlist:=mustendwithoffsetlist;
   scanner.useHeapData:=useHeapData;
-  scanner.useOnlyHeapData:=useHeapData;
+  scanner.useOnlyHeapData:=useOnlyHeapData;
   scanner.onlyOneStaticInPath:=onlyOneStaticInPath;
 
 

@@ -70,6 +70,7 @@ function registerAutoAssemblerPrologue(m: TAutoAssemblerPrologue; postAOBSCAN: b
 procedure unregisterAutoAssemblerPrologue(id: integer);
 
 var oldaamessage: boolean;
+    AutoAssemblerStrictSyntaxCheck: boolean = false;
 
 
 function autoassemble2(code: tstrings;popupmessages: boolean;syntaxcheckonly:boolean; targetself: boolean; disableinfo: TDisableInfo=nil; memrec: TMemoryRecord=nil):boolean;
@@ -1407,6 +1408,8 @@ begin
     str:=uppercase(TrimRight(code[i]));
     if str='{$LUA}' then
     begin
+      if AutoAssemblerStrictSyntaxCheck then
+        raise EAutoAssembler.Create('strict syntax check does not execute {$LUA}');
       //search for {$ASM} or the end
       j:=i+1;
       while j<=code.count do
@@ -1878,6 +1881,19 @@ begin
 
     incomment:=false;
 
+    if AutoAssemblerStrictSyntaxCheck then
+    begin
+      for i:=0 to code.Count-1 do
+        if (Pos('{$', code[i])>0) and (UpperCase(Trim(code[i]))<>'{$ASM}') then
+          raise EAutoAssembler.Create('strict syntax check does not execute dynamic code blocks');
+      for i:=0 to length(AutoAssemblerPrologues)-1 do
+        if assigned(AutoAssemblerPrologues[i]) then
+          raise EAutoAssembler.Create('strict syntax check does not execute prologues');
+      for i:=0 to length(AutoAssemblerProloguesPostAOBSCAN)-1 do
+        if assigned(AutoAssemblerProloguesPostAOBSCAN[i]) then
+          raise EAutoAssembler.Create('strict syntax check does not execute prologues');
+    end;
+
     if not targetself then
       for i:=0 to length(AutoAssemblerPrologues)-1 do
         if assigned(AutoAssemblerPrologues[i]) then
@@ -2077,6 +2093,8 @@ begin
                   b:=RPos(')',currentline);
                   s1:=copy(currentline, a+1, b-a-1);
 
+                  if AutoAssemblerStrictSyntaxCheck then
+                    raise EAutoAssembler.Create('strict syntax check does not execute custom directives');
                   currentline:=TRegisteredAutoAssemblerCommand(registeredAutoAssemblerCommands[j]).callback(s1, syntaxcheckonly);
 
                   //insert the current text as lines into the codelist
@@ -2239,6 +2257,8 @@ begin
 
           if uppercase(copy(currentline,1,8))='INCLUDE(' then
           begin
+            if AutoAssemblerStrictSyntaxCheck then
+              raise EAutoAssembler.Create('strict syntax check does not execute INCLUDE');
             a:=pos('(',currentline);
             b:=pos(')',currentline);
 
@@ -2363,6 +2383,8 @@ begin
 
           if uppercase(copy(currentline,1,12))='LOADLIBRARY(' then
           begin
+            if AutoAssemblerStrictSyntaxCheck then
+              raise EAutoAssembler.Create('strict syntax check does not execute LOADLIBRARY');
             //load a library into memory , this one already executes BEFORE the 2nd pass to get addressnames correct
             a:=pos('(',currentline);
             b:=pos(')',currentline);
@@ -2412,6 +2434,8 @@ begin
 
           if uppercase(copy(currentline,1,8))='LUACALL(' then
           begin
+            if AutoAssemblerStrictSyntaxCheck then
+              raise EAutoAssembler.Create('strict syntax check does not execute LUACALL');
             //execute a given lua command
             a:=pos('(',currentline);
             b:=length(currentline);

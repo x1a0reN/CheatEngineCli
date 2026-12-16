@@ -1995,6 +1995,12 @@ begin
   deletedmodules:=TStringlist.Create;
 
 
+  {$IFDEF CECLI}
+  cbKdebug.Enabled:=false;
+  cbKdebug.Checked:=false;
+  cbUseIntelPT.Enabled:=false;
+  cbHideIPTCapability.Visible:=false;
+  {$ELSE}
   //64-bit check
   if is64bitos then
   begin
@@ -2065,6 +2071,7 @@ begin
     //still disabled
     btnMakeKernelDebugPossible.Visible:=true;
   end;
+  {$ENDIF}
 
   //make the tabs invisible
   {$ifdef windows}
