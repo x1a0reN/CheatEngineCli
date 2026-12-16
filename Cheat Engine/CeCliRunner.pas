@@ -16,7 +16,7 @@ uses
   LuaHandler, lua, lauxlib, CEFuncProc, PointerscanController,
   PointerscanresultReader, pluginexports, ProcessHandlerUnit, symbolhandler,
   CeCliNative, MainUnit, MainUnit2, MemoryBrowserFormUnit, formsettingsunit,
-  AdvancedOptionsUnit, CommentsUnit, TypePopup, CeCliKernelBridge;
+  AdvancedOptionsUnit, CommentsUnit, TypePopup;
 
 const
   InvalidHandle = THandle(-1);
@@ -965,7 +965,6 @@ begin
   SetTextCodePage(System.Input, CP_UTF8);
   SetTextCodePage(System.Output, CP_UTF8);
   SetTextCodePage(System.ErrOutput, CP_UTF8);
-  EnsureKernelBridge;
   LoadCliArguments;
   CliReadOnly := False;
   RegisterCeCliNative;
